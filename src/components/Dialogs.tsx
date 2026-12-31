@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Check, Download, Monitor, Moon, Sun, Trash2, Upload } from 'lucide-react'
 import { useAuth } from '../lib/auth'
+import { MAX_LISTS } from '../lib/limits'
 import { serializeExport, validateImport } from '../lib/schema'
 import { useStore } from '../lib/store'
 import { useUi } from '../lib/ui'
@@ -78,6 +79,7 @@ export function NewListDialog() {
   const submit = () => {
     const n = name.trim()
     if (!n) return setError('Name your list.')
+    if (lists.length >= MAX_LISTS) return setError(`You can have up to ${MAX_LISTS} lists. Delete one to add another.`)
     if (lists.some((l) => l.name.toLowerCase() === n.toLowerCase())) return setError('A list with that name already exists.')
     const l = addList(n, color)
     close()

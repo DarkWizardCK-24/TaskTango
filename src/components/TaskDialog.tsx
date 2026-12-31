@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowDown, ArrowUp, Flame, Plus, Trash2 } from 'lucide-react'
 import { addDays, nextWeekday, toISO } from '../lib/dates'
 import { uid } from '../lib/id'
+import { MAX_SUBTASKS, MAX_TAGS, MAX_TITLE } from '../lib/limits'
 import { useStore } from '../lib/store'
 import { useUi } from '../lib/ui'
 import type { Priority, Subtask, Task } from '../lib/types'
@@ -41,6 +42,8 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
   const [newSub, setNewSub] = useState('')
   const [error, setError] = useState('')
 
+  const subtasksFull = subtasks.length >= MAX_SUBTASKS
+
   const today = toISO(now)
   const quick = [
     { label: 'Today', value: today },
@@ -51,7 +54,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
 
   const addSub = () => {
     const t = newSub.trim()
-    if (!t) return
+    if (!t || subtasksFull) return
     setSubtasks((s) => [...s, { id: uid(), title: t, done: false }])
     setNewSub('')
   }
@@ -62,7 +65,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       setError('Give your task a title.')
       return
     }
-    const pending = newSub.trim()
+    const pending = subtasksFull ? '' : newSub.trim()
     const subs = pending ? [...subtasks, { id: uid(), title: pending, done: false }] : subtasks
     updateTask(task.id, {
       title: t,
@@ -71,7 +74,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       due: due || null,
       time: due && time ? time : null,
       listId,
-      tags: [...new Set(tags.split(/[\s,]+/).map((x) => x.replace(/^#/, '').toLowerCase()).filter(Boolean))].slice(0, 12),
+      tags: [...new Set(tags.split(/[\s,]+/).map((x) => x.replace(/^#/, '').toLowerCase()).filter(Boolean))].slice(0, MAX_TAGS),
       subtasks: subs.map((s) => ({ ...s, title: s.title.trim() })),
     })
     onClose()
@@ -101,7 +104,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
             setTitle(e.target.value)
             setError('')
           }}
-          maxLength={300}
+          maxLength={MAX_TITLE}
           aria-invalid={!!error}
           aria-describedby={error ? 'task-title-error' : undefined}
           placeholder="What needs doing?"
@@ -257,6 +260,8 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
           <input
             aria-label="New subtask"
             value={newSub}
+            maxLength={MAX_TITLE}
+            disabled={subtasksFull}
             onChange={(e) => setNewSub(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -265,14 +270,15 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
                 addSub()
               }
             }}
-            placeholder="Add a step"
-            className={inputCls}
+            placeholder={subtasksFull ? `Limit of ${MAX_SUBTASKS} subtasks reached` : 'Add a step'}
+            className={`${inputCls} disabled:opacity-50`}
           />
           <button
             type="button"
             onClick={addSub}
+            disabled={subtasksFull}
             aria-label="Add subtask"
-            className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-bg2/60 hover:border-coral/60"
+            className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-bg2/60 hover:border-coral/60 disabled:opacity-50"
           >
             <Plus size={18} aria-hidden="true" />
           </button>

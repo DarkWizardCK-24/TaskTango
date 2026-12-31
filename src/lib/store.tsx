@@ -15,6 +15,7 @@ import type { CloudSync, SyncStatus } from './cloud'
 import { firebaseConfigured } from './env'
 import { uid as newId } from './id'
 import { useNow } from './hooks'
+import { MAX_TAGS, MAX_TITLE } from './limits'
 import { initialState, reducer } from './reducer'
 import { emptyData } from './schema'
 import { loadData, loadPrefs, saveData, savePrefs, subscribeStorage } from './storage'
@@ -64,13 +65,13 @@ export function useStore(): Store {
 export function makeTask(input: NewTask, now = Date.now()): Task {
   return {
     id: newId(),
-    title: input.title.trim(),
+    title: input.title.trim().slice(0, MAX_TITLE),
     notes: input.notes ?? '',
     priority: input.priority ?? 'medium',
     due: input.due ?? null,
     time: input.due ? (input.time ?? null) : null,
     listId: input.listId ?? 'personal',
-    tags: input.tags ?? [],
+    tags: (input.tags ?? []).slice(0, MAX_TAGS),
     subtasks: input.subtasks ?? [],
     completed: false,
     completedAt: null,

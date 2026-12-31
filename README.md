@@ -104,4 +104,23 @@ This is a ground-up rebuild of the original Task Tango (iTask) todo app. Tasks s
 - **Original artwork.** Hand-drawn SVG logo, empty-state and welcome illustrations.
 - **Accessible.** Labelled controls, dialog roles, live-region toasts and priorities that never rely on colour alone.
 
+## Checks
+
+| Command | What it does |
+| --- | --- |
+| `npm run lint` | Code style and React rules |
+| `npm run typecheck` | TypeScript |
+| `npm test` | Unit and component tests |
+| `npm run test:rules` | Database rules and cloud sync on the Firestore emulator (needs Java 21 or newer) |
+
+## Deployment
+
+The [CI workflow](.github/workflows/ci.yml) runs all the checks above plus a production build on every pull request and every push to `main`, and reports one combined result named **Deployment gate**.
+
+Vercel deploys the site. To make it wait for the checks, open the project on Vercel once, connect it to this repository under **Settings → Git**, then add the GitHub check **Deployment gate** under **Settings → Build and Deployment → Deployment Checks**. A push to `main` then goes live only after everything has passed.
+
+### Database rules
+
+The workflow tests `firestore.rules` but never publishes them. The Firebase project is shared with other apps, and publishing this file from here would replace **their** rules too. Merge changes by hand into the combined rules in the Firebase console, using `firebase/firestore.rules.fragment.txt`.
+
 Built by DarkWizardCK

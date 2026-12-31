@@ -1,5 +1,6 @@
 import { isISODate, isTime } from './dates'
 import { uid } from './id'
+import { MAX_LISTS, MAX_SUBTASKS, MAX_TAGS, MAX_TITLE } from './limits'
 import {
   DEFAULT_LISTS,
   LIST_COLORS,
@@ -32,9 +33,30 @@ function sanitizeSubtasks(v: unknown): Subtask[] {
   return out
 }
 
+/** Keeps an id unless Firestore could not use it as a document name. */
+function taskId(v: unknown): string {
+  const id = str(v, 80)
+  return !id || id.includes('/') || /^(\.{1,2}|__.*__)$/.test(id) ? uid() : id
+}
+
+/** Spreads the subtasks of an oversized task over follow-up tasks, so nothing is lost. */
+function splitLongTask(task: Task): Task[] {
+  const parts: Task[] = [{ ...task, subtasks: task.subtasks.slice(0, MAX_SUBTASKS) }]
+  for (let i = MAX_SUBTASKS; i < task.subtasks.length; i += MAX_SUBTASKS) {
+    const suffix = ` (${parts.length + 1})`
+    parts.push({
+      ...task,
+      id: `${task.id.slice(0, 70)}-${parts.length + 1}`,
+      title: task.title.slice(0, MAX_TITLE - suffix.length) + suffix,
+      subtasks: task.subtasks.slice(i, i + MAX_SUBTASKS),
+    })
+  }
+  return parts
+}
+
 export function sanitizeTask(raw: unknown, knownLists: Set<string>): Task | null {
   if (!isObj(raw)) return null
-  const title = str(raw.title, 300).trim()
+  const title = str(raw.title, MAX_TITLE).trim()
   if (!title) return null
   const completed = raw.completed === true
   const priority: Priority = PRIORITIES.includes(raw.priority as Priority)
@@ -42,12 +64,12 @@ export function sanitizeTask(raw: unknown, knownLists: Set<string>): Task | null
     : 'medium'
   const listId = typeof raw.listId === 'string' && knownLists.has(raw.listId) ? raw.listId : 'personal'
   const tags = Array.isArray(raw.tags)
-    ? [...new Set(raw.tags.map((t) => str(t, 40).trim().toLowerCase()).filter(Boolean))].slice(0, 12)
+    ? [...new Set(raw.tags.map((t) => str(t, 40).trim().toLowerCase()).filter(Boolean))].slice(0, MAX_TAGS)
     : []
   const createdAt = typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now()
   const due = isISODate(raw.due) ? raw.due : null
   return {
-    id: str(raw.id, 80) || uid(),
+    id: taskId(raw.id),
     title,
     notes: str(raw.notes, 5000),
     priority,
@@ -71,6 +93,7 @@ export function sanitizeLists(v: unknown): TaskList[] {
   if (!Array.isArray(v)) return lists
   const ids = new Set(lists.map((l) => l.id))
   for (const l of v) {
+    if (lists.length >= MAX_LISTS) break
     if (!isObj(l)) continue
     const id = str(l.id, 80)
     const name = str(l.name, 40).trim()
@@ -101,8 +124,10 @@ export function sanitizeData(raw: unknown): SanitizeResult | null {
       dropped++
       continue
     }
-    seen.add(task.id)
-    tasks.push(task)
+    for (const part of splitLongTask(task)) {
+      seen.add(part.id)
+      tasks.push(part)
+    }
   }
   return { data: { version: 2, tasks, lists }, dropped }
 }
@@ -114,9 +139,9 @@ export function migrateLegacy(raw: unknown, now = Date.now()): AppData | null {
   const seen = new Set<string>()
   raw.forEach((item, i) => {
     if (!isObj(item)) return
-    const title = str(item.todo, 300).trim()
+    const title = str(item.todo, MAX_TITLE).trim()
     if (!title) return
-    let id = str(item.id, 80) || uid()
+    let id = taskId(item.id)
     if (seen.has(id)) id = uid()
     seen.add(id)
     const completed = item.isCompleted === true
@@ -188,13 +213,22 @@ export function serializeExport(data: AppData, now = new Date()): string {
   )
 }
 
-/** Merges imported data into the current data. Existing items win on id clashes. */
+/**
+ * Merges imported data into the current data. Existing items win on id clashes.
+ * Tasks of lists that no longer fit move to Personal.
+ */
 export function mergeData(current: AppData, incoming: AppData): AppData {
   const taskIds = new Set(current.tasks.map((t) => t.id))
   const listIds = new Set(current.lists.map((l) => l.id))
+  const newLists = incoming.lists.filter((l) => !listIds.has(l.id))
+  const room = Math.max(0, MAX_LISTS - current.lists.length)
+  const leftOut = new Set(newLists.slice(room).map((l) => l.id))
+  const newTasks = incoming.tasks
+    .filter((t) => !taskIds.has(t.id))
+    .map((t) => (leftOut.has(t.listId) ? { ...t, listId: 'personal' } : t))
   return {
     version: 2,
-    tasks: [...current.tasks, ...incoming.tasks.filter((t) => !taskIds.has(t.id))],
-    lists: [...current.lists, ...incoming.lists.filter((l) => !listIds.has(l.id))],
+    tasks: [...current.tasks, ...newTasks],
+    lists: [...current.lists, ...newLists.slice(0, room)],
   }
 }
