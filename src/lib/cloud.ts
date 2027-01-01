@@ -5,10 +5,10 @@ import {
   onSnapshot,
   writeBatch,
   type DocumentData,
-  type Unsubscribe,
   type WriteBatch,
 } from 'firebase/firestore'
 import { ROOT, getFirebase } from './firebase'
+import { keepListening, type LiveListener } from './listener'
 import {
   diffMeta,
   diffTasks,
@@ -17,7 +17,6 @@ import {
   metaSig,
   tasksSig,
   type MetaState,
-  type SyncedEntry,
   type SyncedMap,
 } from './sync'
 import type { Task, TaskList } from './types'
@@ -39,6 +38,15 @@ export interface CloudSync {
   stop: () => void
 }
 
+interface PendingWrite {
+  key: string
+  /** Identifies the content, to notice when a refused item has changed. */
+  sig: string
+  stage: (batch: WriteBatch) => void
+  assumeSaved: () => void
+  undoAssumption: () => void
+}
+
 const DEBOUNCE_MS = 500
 const BATCH_LIMIT = 400
 
@@ -50,12 +58,15 @@ export function startCloudSync(uid: string, h: CloudHandlers): CloudSync {
   const metaRef = doc(db, ...userPath(uid), 'meta', 'state') // apps/tasktango/users/{uid}/meta/state
 
   const synced: SyncedMap = new Map()
+  /** Writes the server refused, by key. They are not sent again until they change. */
+  const refused = new Map<string, string>()
   let syncedMeta: string | null = null
   let tasksReady = false
   let metaReady = false
   let inflight = 0
   let pendingWrites = false
-  let failed = false
+  let writeFailed = false
+  let oneByOne = false
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let retryMs = 3000
@@ -68,7 +79,7 @@ export function startCloudSync(uid: string, h: CloudHandlers): CloudSync {
   const emit = () => {
     if (stopped) return
     if (typeof navigator !== 'undefined' && !navigator.onLine) return h.onStatus('offline')
-    if (failed) return h.onStatus('error')
+    if (writeFailed || refused.size > 0 || tasksListener.isDown() || metaListener.isDown()) return h.onStatus('error')
     if (!tasksReady || !metaReady || inflight > 0 || pendingWrites || dirty()) return h.onStatus('syncing')
     h.onStatus('synced')
   }
@@ -79,128 +90,155 @@ export function startCloudSync(uid: string, h: CloudHandlers): CloudSync {
     timer = setTimeout(flush, ms)
   }
 
-  function flush() {
-    if (stopped || !tasksReady || !metaReady) return
+  /** Everything that differs from the server, as separate writes. */
+  function pendingChanges(): PendingWrite[] {
     const plan = diffTasks(h.getTasks(), synced, Date.now())
-    const metaWrite = diffMeta(h.getMeta(), syncedMeta)
-    if (plan.upserts.length === 0 && plan.deletes.length === 0 && !metaWrite) return emit()
-
-    const previous = new Map<string, SyncedEntry | undefined>()
-    const prevMeta = syncedMeta
-    const batches: WriteBatch[] = []
-    let batch = writeBatch(db)
-    let count = 0
-    const bump = () => {
-      if (++count >= BATCH_LIMIT) {
-        batches.push(batch)
-        batch = writeBatch(db)
-        count = 0
+    const writes: PendingWrite[] = plan.upserts.map((u) => {
+      const prev = synced.get(u.id)
+      return {
+        key: `task:${u.id}`,
+        // Without the position, which is worked out again on every attempt.
+        sig: JSON.stringify({ ...u.doc, order: 0, updatedAt: 0 }),
+        stage: (batch) => batch.set(doc(tasksCol, u.id), u.doc as unknown as DocumentData),
+        assumeSaved: () => synced.set(u.id, { sig: u.sig, order: u.doc.order, updatedAt: u.doc.updatedAt }),
+        undoAssumption: () => (prev ? synced.set(u.id, prev) : synced.delete(u.id)),
       }
-    }
-    // Local bookkeeping is optimistic: the SDK queues the writes (also while offline).
-    for (const u of plan.upserts) {
-      previous.set(u.id, synced.get(u.id))
-      synced.set(u.id, { sig: u.sig, order: u.doc.order, updatedAt: u.doc.updatedAt })
-      batch.set(doc(tasksCol, u.id), u.doc as unknown as DocumentData)
-      bump()
-    }
+    })
     for (const id of plan.deletes) {
-      previous.set(id, synced.get(id))
-      synced.delete(id)
-      batch.delete(doc(tasksCol, id))
-      bump()
+      const prev = synced.get(id)
+      writes.push({
+        key: `task:${id}`,
+        sig: 'deleted',
+        stage: (batch) => batch.delete(doc(tasksCol, id)),
+        assumeSaved: () => synced.delete(id),
+        undoAssumption: () => prev && synced.set(id, prev),
+      })
     }
+    const meta = h.getMeta()
+    const metaWrite = diffMeta(meta, syncedMeta)
     if (metaWrite) {
-      syncedMeta = metaSig(h.getMeta())
-      batch.set(metaRef, { ...metaWrite, updatedAt: Date.now() })
-      bump()
+      const prev = syncedMeta
+      const sig = metaSig(meta)
+      writes.push({
+        key: 'meta',
+        sig,
+        stage: (batch) => batch.set(metaRef, { ...metaWrite, updatedAt: Date.now() }),
+        assumeSaved: () => (syncedMeta = sig),
+        undoAssumption: () => (syncedMeta = prev),
+      })
     }
-    if (count > 0) batches.push(batch)
-
-    inflight += batches.length
-    failed = false
-    emit()
-    for (const b of batches) {
-      b.commit()
-        .then(() => {
-          inflight--
-          retryMs = 3000
-          emit()
-        })
-        .catch((err: unknown) => {
-          inflight--
-          failed = true
-          // Forget the optimistic bookkeeping so the next flush retries these writes.
-          for (const [id, prev] of previous) {
-            if (prev) synced.set(id, prev)
-            else synced.delete(id)
-          }
-          syncedMeta = prevMeta
-          const code = (err as { code?: string }).code ?? ''
-          h.onError(
-            code === 'permission-denied'
-              ? 'Cloud sync was refused. Check you are signed in.'
-              : 'Could not sync your changes. Retrying shortly.',
-          )
-          emit()
-          schedule(retryMs)
-          retryMs = Math.min(retryMs * 2, 30_000)
-        })
-    }
+    return writes
   }
 
-  const unsubs: Unsubscribe[] = []
-  unsubs.push(
-    onSnapshot(
-      tasksCol,
-      { includeMetadataChanges: true },
-      (snap) => {
-        const remote = snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }))
-        const res = mergeRemote(h.getTasks(), synced, remote)
-        synced.clear()
-        res.synced.forEach((v, k) => synced.set(k, v))
-        tasksReady = true
-        pendingWrites = snap.metadata.hasPendingWrites
-        failed = false
-        if (tasksSig(res.tasks) !== tasksSig(h.getTasks())) h.applyTasks(res.tasks)
-        if (dirty()) schedule()
+  function flush() {
+    if (stopped || !tasksReady || !metaReady) return
+    const changes = pendingChanges()
+    // A refused item that has since been edited or undone gets a fresh chance.
+    for (const [key, sig] of refused) {
+      if (!changes.some((w) => w.key === key && w.sig === sig)) refused.delete(key)
+    }
+    const writes = changes.filter((w) => !refused.has(w.key))
+    const size = oneByOne ? 1 : BATCH_LIMIT
+    oneByOne = false
+    writeFailed = false
+    for (let i = 0; i < writes.length; i += size) commit(writes.slice(i, i + size))
+    emit()
+  }
+
+  function commit(writes: PendingWrite[]) {
+    const batch = writeBatch(db)
+    for (const w of writes) {
+      w.stage(batch)
+      // Local bookkeeping is optimistic: the SDK queues the writes (also while offline).
+      w.assumeSaved()
+    }
+    inflight++
+    batch
+      .commit()
+      .then(() => {
+        inflight--
+        retryMs = 3000
         emit()
-      },
-      () => {
-        failed = true
-        h.onError('Could not load your tasks from the cloud.')
-        emit()
-      },
-    ),
-  )
-  unsubs.push(
-    onSnapshot(
-      metaRef,
-      (snap) => {
-        const local = h.getMeta()
-        const wasDirty = metaSig(local) !== syncedMeta
-        if (snap.exists()) {
-          const remote = metaFromDoc(snap.data() as Record<string, unknown>)
-          const remoteSig = metaSig(remote)
-          if (!wasDirty && remoteSig !== metaSig(local)) h.applyMeta(remote.lists, remote.sort)
-          syncedMeta = remoteSig
+      })
+      .catch((err: unknown) => {
+        inflight--
+        for (const w of writes) w.undoAssumption()
+        if ((err as { code?: string }).code !== 'permission-denied') {
+          writeFailed = true
+          h.onError('Could not sync your changes. Retrying shortly.')
+          schedule(retryMs)
+          retryMs = Math.min(retryMs * 2, 30_000)
+        } else if (writes.length > 1) {
+          // One refused item rejects its whole batch: send them separately so the rest are saved.
+          oneByOne = true
+          schedule(0)
         } else {
-          syncedMeta = null
+          refused.set(writes[0].key, writes[0].sig)
+          h.onError('The cloud refused one of your changes. It is only on this device for now.')
+          schedule()
         }
-        metaReady = true
-        if (dirty()) schedule()
         emit()
-      },
-      () => {
-        failed = true
-        emit()
-      },
-    ),
+      })
+  }
+
+  const tasksListener: LiveListener = keepListening(
+    (up, down) =>
+      onSnapshot(
+        tasksCol,
+        { includeMetadataChanges: true },
+        (snap) => {
+          if (!snap.metadata.fromCache) up()
+          const remote = snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }))
+          const res = mergeRemote(h.getTasks(), synced, remote)
+          synced.clear()
+          res.synced.forEach((v, k) => synced.set(k, v))
+          tasksReady = true
+          pendingWrites = snap.metadata.hasPendingWrites
+          if (tasksSig(res.tasks) !== tasksSig(h.getTasks())) h.applyTasks(res.tasks)
+          if (dirty()) schedule()
+          emit()
+        },
+        down,
+      ),
+    () => {
+      h.onError('Could not load your tasks from the cloud. Trying again shortly.')
+      emit()
+    },
+  )
+  const metaListener: LiveListener = keepListening(
+    (up, down) =>
+      onSnapshot(
+        metaRef,
+        { includeMetadataChanges: true },
+        (snap) => {
+          if (!snap.metadata.fromCache) up()
+          const local = h.getMeta()
+          const wasDirty = metaSig(local) !== syncedMeta
+          if (snap.exists()) {
+            const remote = metaFromDoc(snap.data() as Record<string, unknown>)
+            const remoteSig = metaSig(remote)
+            if (!wasDirty && remoteSig !== metaSig(local)) h.applyMeta(remote.lists, remote.sort)
+            syncedMeta = remoteSig
+          } else {
+            syncedMeta = null
+          }
+          metaReady = true
+          if (dirty()) schedule()
+          emit()
+        },
+        down,
+      ),
+    emit,
   )
 
   const onNet = () => {
+    if (navigator.onLine) {
+      refused.clear()
+      tasksListener.retryNow()
+      metaListener.retryNow()
+      schedule(200)
+    }
     emit()
-    if (navigator.onLine) schedule(200)
   }
   window.addEventListener('online', onNet)
   window.addEventListener('offline', onNet)
@@ -211,7 +249,8 @@ export function startCloudSync(uid: string, h: CloudHandlers): CloudSync {
     stop: () => {
       stopped = true
       clearTimeout(timer)
-      unsubs.forEach((u) => u())
+      tasksListener.stop()
+      metaListener.stop()
       window.removeEventListener('online', onNet)
       window.removeEventListener('offline', onNet)
     },

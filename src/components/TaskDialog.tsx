@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { ArrowDown, ArrowUp, Flame, Plus, Trash2 } from 'lucide-react'
 import { addDays, nextWeekday, toISO } from '../lib/dates'
 import { uid } from '../lib/id'
+import { MAX_SUBTASKS, MAX_TAGS, MAX_TITLE } from '../lib/limits'
 import { useStore } from '../lib/store'
 import { useUi } from '../lib/ui'
 import type { Priority, Subtask, Task } from '../lib/types'
+import { Field, inputCls, labelCls } from './Form'
 import { Sheet } from './Sheet'
 import { TaskCheck } from './TaskCheck'
 
@@ -13,20 +15,6 @@ const PRIORITY_OPTS: { value: Priority; label: string; icon: typeof Flame; on: s
   { value: 'medium', label: 'Medium', icon: ArrowUp, on: 'bg-[#ff9a1f] text-[#2b1a14]' },
   { value: 'high', label: 'High', icon: Flame, on: 'bg-[#d4143a] text-white' },
 ]
-
-const inputCls =
-  'w-full rounded-xl border border-line bg-bg2/60 px-3.5 py-2.5 text-base text-fg placeholder:text-muted/70 focus:border-coral/70 focus:outline-none focus:ring-2 focus:ring-coral/30'
-
-function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className="block text-xs font-bold uppercase tracking-wide text-muted">
-        {label}
-      </label>
-      {children}
-    </div>
-  )
-}
 
 function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
   const { lists, now, updateTask, deleteTask } = useStore()
@@ -41,6 +29,8 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
   const [newSub, setNewSub] = useState('')
   const [error, setError] = useState('')
 
+  const subtasksFull = subtasks.length >= MAX_SUBTASKS
+
   const today = toISO(now)
   const quick = [
     { label: 'Today', value: today },
@@ -51,7 +41,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
 
   const addSub = () => {
     const t = newSub.trim()
-    if (!t) return
+    if (!t || subtasksFull) return
     setSubtasks((s) => [...s, { id: uid(), title: t, done: false }])
     setNewSub('')
   }
@@ -62,7 +52,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       setError('Give your task a title.')
       return
     }
-    const pending = newSub.trim()
+    const pending = subtasksFull ? '' : newSub.trim()
     const subs = pending ? [...subtasks, { id: uid(), title: pending, done: false }] : subtasks
     updateTask(task.id, {
       title: t,
@@ -71,7 +61,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       due: due || null,
       time: due && time ? time : null,
       listId,
-      tags: [...new Set(tags.split(/[\s,]+/).map((x) => x.replace(/^#/, '').toLowerCase()).filter(Boolean))].slice(0, 12),
+      tags: [...new Set(tags.split(/[\s,]+/).map((x) => x.replace(/^#/, '').toLowerCase()).filter(Boolean))].slice(0, MAX_TAGS),
       subtasks: subs.map((s) => ({ ...s, title: s.title.trim() })),
     })
     onClose()
@@ -101,7 +91,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
             setTitle(e.target.value)
             setError('')
           }}
-          maxLength={300}
+          maxLength={MAX_TITLE}
           aria-invalid={!!error}
           aria-describedby={error ? 'task-title-error' : undefined}
           placeholder="What needs doing?"
@@ -127,7 +117,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       </Field>
 
       <fieldset className="space-y-1.5">
-        <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">Priority</legend>
+        <legend className={`mb-1.5 ${labelCls}`}>Priority</legend>
         <div role="radiogroup" aria-label="Priority" className="grid grid-cols-3 gap-2">
           {PRIORITY_OPTS.map((o) => {
             const Icon = o.icon
@@ -152,7 +142,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       </fieldset>
 
       <fieldset className="space-y-2">
-        <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">Due</legend>
+        <legend className={`mb-1.5 ${labelCls}`}>Due</legend>
         <div className="flex flex-wrap gap-2">
           {quick.map((q) => (
             <button
@@ -188,7 +178,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       </fieldset>
 
       <fieldset>
-        <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">List</legend>
+        <legend className={`mb-1.5 ${labelCls}`}>List</legend>
         <div role="radiogroup" aria-label="List" className="flex flex-wrap gap-2">
           {lists.map((l) => (
             <button
@@ -219,7 +209,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       </Field>
 
       <fieldset>
-        <legend className="mb-1.5 flex w-full items-center justify-between text-xs font-bold uppercase tracking-wide text-muted">
+        <legend className={`mb-1.5 flex w-full items-center justify-between ${labelCls}`}>
           <span>Subtasks</span>
           {subtasks.length > 0 && (
             <span className="normal-case tracking-normal">
@@ -257,6 +247,8 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
           <input
             aria-label="New subtask"
             value={newSub}
+            maxLength={MAX_TITLE}
+            disabled={subtasksFull}
             onChange={(e) => setNewSub(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -265,14 +257,15 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
                 addSub()
               }
             }}
-            placeholder="Add a step"
-            className={inputCls}
+            placeholder={subtasksFull ? `Limit of ${MAX_SUBTASKS} subtasks reached` : 'Add a step'}
+            className={`${inputCls} disabled:opacity-50`}
           />
           <button
             type="button"
             onClick={addSub}
+            disabled={subtasksFull}
             aria-label="Add subtask"
-            className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-bg2/60 hover:border-coral/60"
+            className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-bg2/60 hover:border-coral/60 disabled:opacity-50"
           >
             <Plus size={18} aria-hidden="true" />
           </button>

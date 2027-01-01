@@ -6,7 +6,8 @@ import { friendlyAuthError, type AuthMode } from '../lib/authForm'
 import { useStore } from '../lib/store'
 import { useUi } from '../lib/ui'
 import { AuthForm } from './AuthForm'
-import { ConfirmDialog } from './Dialogs'
+import { ConfirmDialog } from './ConfirmDialog'
+import { labelCls } from './Form'
 import { Sheet } from './Sheet'
 
 const LABEL = {
@@ -184,9 +185,7 @@ export function AccountSection() {
 
   return (
     <section aria-labelledby="set-account">
-      <h3 id="set-account" className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
-        Account
-      </h3>
+      <h3 id="set-account" className={`mb-2 ${labelCls}`}>Account</h3>
       {auth.user ? (
         <div className="space-y-3 rounded-2xl border border-line bg-bg2/50 p-4">
           <div className="flex items-center justify-between gap-3">
