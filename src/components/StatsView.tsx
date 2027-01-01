@@ -4,6 +4,7 @@ import { CalendarCheck, CheckCheck, Flame, Target } from 'lucide-react'
 import { overallProgress, streak, todayProgress, weekCounts, type DayCount } from '../lib/stats'
 import { useStore } from '../lib/store'
 import { ProgressRing } from './ProgressRing'
+import { labelCls } from './Form'
 
 export function WeekChart({ days }: { days: DayCount[] }) {
   const id = useId()
@@ -71,7 +72,7 @@ function Stat({ icon, label, value, sub }: { icon: React.ReactNode; label: strin
     <div className="card flex items-center gap-3 rounded-2xl p-4">
       <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand text-white">{icon}</span>
       <div className="min-w-0">
-        <p className="text-xs font-bold uppercase tracking-wide text-muted">{label}</p>
+        <p className={labelCls}>{label}</p>
         <p className="font-display text-2xl font-extrabold leading-tight">{value}</p>
         {sub && <p className="text-xs text-muted">{sub}</p>}
       </div>

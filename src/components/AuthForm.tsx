@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { MIN_REGISTER_PASSWORD, passwordStrength, validateAuthForm, type AuthErrors, type AuthMode } from '../lib/authForm'
+import { Field, FieldError, FormError, inputBase } from './Form'
 
-const inputCls =
-  'w-full rounded-xl border border-line bg-bg2/60 px-3.5 py-3 text-base text-fg placeholder:text-muted/70 focus:border-coral/70 focus:outline-none focus:ring-2 focus:ring-coral/30 aria-[invalid=true]:border-[#d4143a]'
+const inputCls = `${inputBase} py-3 aria-[invalid=true]:border-[#d4143a]`
 
 const BAR = ['bg-track', 'bg-[#d4143a]', 'bg-[#ff8a1f]', 'bg-[#f2b01e]', 'bg-[#ff5c47]']
 
@@ -66,10 +66,7 @@ export function AuthForm({ mode, onModeChange, busy, error, onSubmit, onGoogle, 
         ))}
       </div>
 
-      <div className="space-y-1.5">
-        <label htmlFor="auth-email" className="block text-xs font-bold uppercase tracking-wide text-muted">
-          Email
-        </label>
+      <Field label="Email" htmlFor="auth-email">
         <input
           id="auth-email"
           data-autofocus
@@ -83,17 +80,10 @@ export function AuthForm({ mode, onModeChange, busy, error, onSubmit, onGoogle, 
           placeholder="you@example.com"
           className={inputCls}
         />
-        {errors.email && (
-          <p id="auth-email-err" role="alert" className="text-sm font-medium text-[#b40f30] dark:text-[#ff8a73]">
-            {errors.email}
-          </p>
-        )}
-      </div>
+        {errors.email && <FieldError id="auth-email-err">{errors.email}</FieldError>}
+      </Field>
 
-      <div className="space-y-1.5">
-        <label htmlFor="auth-password" className="block text-xs font-bold uppercase tracking-wide text-muted">
-          Password
-        </label>
+      <Field label="Password" htmlFor="auth-password">
         <div className="relative">
           <input
             id="auth-password"
@@ -116,11 +106,7 @@ export function AuthForm({ mode, onModeChange, busy, error, onSubmit, onGoogle, 
             {show ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
           </button>
         </div>
-        {errors.password && (
-          <p id="auth-password-err" role="alert" className="text-sm font-medium text-[#b40f30] dark:text-[#ff8a73]">
-            {errors.password}
-          </p>
-        )}
+        {errors.password && <FieldError id="auth-password-err">{errors.password}</FieldError>}
         <AnimatePresence initial={false}>
           {mode === 'register' && (
             <motion.div
@@ -141,13 +127,9 @@ export function AuthForm({ mode, onModeChange, busy, error, onSubmit, onGoogle, 
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
+      </Field>
 
-      {error && (
-        <p role="alert" className="rounded-xl bg-[#d4143a]/10 p-3 text-sm font-medium text-[#b40f30] dark:text-[#ff8a73]">
-          {error}
-        </p>
-      )}
+      {error && <FormError>{error}</FormError>}
 
       <button type="submit" disabled={busy} className="btn-brand flex w-full items-center justify-center gap-2 rounded-xl py-3 text-base font-bold">
         {busy && <Loader2 size={18} className="animate-spin" aria-hidden="true" />}

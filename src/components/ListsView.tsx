@@ -3,7 +3,7 @@ import { ChevronRight, CheckCheck, Inbox, Plus, Trash2 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useUi } from '../lib/ui'
 import { countsForList, countsForView } from '../lib/selectors'
-import { ConfirmDialog } from './Dialogs'
+import { ConfirmDialog } from './ConfirmDialog'
 
 export function ListsView() {
   const { tasks, lists, now, deleteList } = useStore()

@@ -6,6 +6,7 @@ import { MAX_SUBTASKS, MAX_TAGS, MAX_TITLE } from '../lib/limits'
 import { useStore } from '../lib/store'
 import { useUi } from '../lib/ui'
 import type { Priority, Subtask, Task } from '../lib/types'
+import { Field, inputCls, labelCls } from './Form'
 import { Sheet } from './Sheet'
 import { TaskCheck } from './TaskCheck'
 
@@ -14,20 +15,6 @@ const PRIORITY_OPTS: { value: Priority; label: string; icon: typeof Flame; on: s
   { value: 'medium', label: 'Medium', icon: ArrowUp, on: 'bg-[#ff9a1f] text-[#2b1a14]' },
   { value: 'high', label: 'High', icon: Flame, on: 'bg-[#d4143a] text-white' },
 ]
-
-const inputCls =
-  'w-full rounded-xl border border-line bg-bg2/60 px-3.5 py-2.5 text-base text-fg placeholder:text-muted/70 focus:border-coral/70 focus:outline-none focus:ring-2 focus:ring-coral/30'
-
-function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className="block text-xs font-bold uppercase tracking-wide text-muted">
-        {label}
-      </label>
-      {children}
-    </div>
-  )
-}
 
 function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
   const { lists, now, updateTask, deleteTask } = useStore()
@@ -130,7 +117,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       </Field>
 
       <fieldset className="space-y-1.5">
-        <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">Priority</legend>
+        <legend className={`mb-1.5 ${labelCls}`}>Priority</legend>
         <div role="radiogroup" aria-label="Priority" className="grid grid-cols-3 gap-2">
           {PRIORITY_OPTS.map((o) => {
             const Icon = o.icon
@@ -155,7 +142,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       </fieldset>
 
       <fieldset className="space-y-2">
-        <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">Due</legend>
+        <legend className={`mb-1.5 ${labelCls}`}>Due</legend>
         <div className="flex flex-wrap gap-2">
           {quick.map((q) => (
             <button
@@ -191,7 +178,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       </fieldset>
 
       <fieldset>
-        <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">List</legend>
+        <legend className={`mb-1.5 ${labelCls}`}>List</legend>
         <div role="radiogroup" aria-label="List" className="flex flex-wrap gap-2">
           {lists.map((l) => (
             <button
@@ -222,7 +209,7 @@ function Editor({ task, onClose }: { task: Task; onClose: () => void }) {
       </Field>
 
       <fieldset>
-        <legend className="mb-1.5 flex w-full items-center justify-between text-xs font-bold uppercase tracking-wide text-muted">
+        <legend className={`mb-1.5 flex w-full items-center justify-between ${labelCls}`}>
           <span>Subtasks</span>
           {subtasks.length > 0 && (
             <span className="normal-case tracking-normal">

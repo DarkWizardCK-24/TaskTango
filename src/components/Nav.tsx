@@ -25,6 +25,7 @@ import { useAuth } from '../lib/auth'
 import { SyncBadge } from './Account'
 import { Logo } from './Illustrations'
 import { ProgressRing } from './ProgressRing'
+import { labelCls } from './Form'
 
 function same(a: View, b: View): boolean {
   return a.kind === b.kind && (a.kind !== 'list' || (b.kind === 'list' && a.id === b.id))
@@ -149,7 +150,7 @@ export function Sidebar() {
 
       <nav aria-label="Lists" className="min-h-0 space-y-1">
         <div className="flex items-center justify-between px-3 pb-1">
-          <h2 className="text-xs font-bold uppercase tracking-wide text-muted">Lists</h2>
+          <h2 className={labelCls}>Lists</h2>
           <button
             type="button"
             onClick={() => setListDialogOpen(true)}
